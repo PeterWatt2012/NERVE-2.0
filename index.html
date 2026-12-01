@@ -1,103 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NERVE — The Game</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --pink: #ff176b;
+      --blue: #00e5ff;
+      --bg: #08080d;
+      --panel: #14141e;
+      --muted: #9999aa;
+    }
 
-import { createClient } from "@supabase/supabase-js";
+    * { box-sizing: border-box; }
 
-const supabase = createClient(
-  "YOUR_SUPABASE_URL",
-  "YOUR_SUPABASE_ANON_KEY"
-);
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 15% 0%, #241027 0%, transparent 38%),
+        radial-gradient(ellipse at 90% 20%, #071d2b 0%, transparent 35%),
+        var(--bg);
+      color: white;
+      font-family: Arial, Helvetica, sans-serif;
+    }
 
-// Watchers submit challenges
-export async function submitChallenge(user, title, description, points) {
-  const { data: role } = await supabase
-    .from("player_roles")
-    .select("role")
-    .eq("user_id", user.id)
-    .single();
+    header {
+      padding: 22px 6%;
+      border-bottom: 1px solid #292936;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+    }
 
-  if (role?.role !== "watcher") {
-    throw new Error("Only Watchers can submit challenges.");
-  }
+    .logo {
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: 7px;
+      color: var(--pink);
+      text-shadow: 0 0 18px #ff176b88;
+    }
 
-  if (!title.trim() || !description.trim()) {
-    throw new Error("Challenge details are required.");
-  }
+    .live {
+      color: var(--blue);
+      font-size: 12px;
+      letter-spacing: 2px;
+    }
 
-  if (!Number.isInteger(points) || points < 0 || points > 1000) {
-    throw new Error("Invalid points.");
-  }
+    main {
+      width: min(1100px, 92%);
+      margin: 35px auto;
+    }
 
-  return supabase.from("challenges").insert({
-    title,
-    description,
-    points,
-    submitted_by: user.id
-  });
-}
+    .intro { text-align: center; margin: 35px 0; }
 
-// Watchers vote
-export async function voteChallenge(user, challengeId) {
-  const { data: role } = await supabase
-    .from("player_roles")
-    .select("role")
-    .eq("user_id", user.id)
-    .single();
+    h1 {
+      font-size: clamp(34px, 7vw, 66px);
+      margin: 0;
+      letter-spacing: 5px;
+    }
 
-  if (role?.role !== "watcher") {
-    throw new Error("Only Watchers can vote.");
-  }
+    h1 span { color: var(--pink); }
+    .subtitle, .muted { color: var(--muted); }
 
-  return supabase.from("challenge_votes").insert({
-    challenge_id: challengeId,
-    voter_id: user.id
-  });
-}
+    .panel {
+      background: #14141eef;
+      border: 1px solid #30303e;
+      border-radius: 13px;
+      padding: 22px;
+      margin: 18px 0;
+      box-shadow: 0 0 25px #0008;
+    }
 
-// Watchers select the winning challenge
-export async function selectChallenge(challengeId) {
-  const { data: challenge } = await supabase
-    .from("challenges")
-    .select("*")
-    .eq("id", challengeId)
-    .single();
+    .panel h2 {
+      margin-top: 0;
+      font-size: 17px;
+      letter-spacing: 2px;
+      color: var(--blue);
+      text-transform: uppercase;
+    }
 
-  if (!challenge || challenge.status !== "pending") {
-    throw new Error("Challenge unavailable.");
-  }
+    .top-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
 
-  return supabase.from("challenges")
-    .update({ status: "selected" })
-    .eq("id", challengeId);
-}
+    input {
+      width: 100%;
+      padding: 14px;
+      border-radius: 7px;
+      border: 1px solid #424252;
+      background: #090910;
+      color: white;
+      margin: 8px 0 12px;
+      font-size: 16px;
+    }
 
-// Send challenge to Player
-export async function sendToPlayer(playerId, challengeId) {
-  return supabase.from("player_challenges").insert({
-    player_id: playerId,
-    challenge_id: challengeId,
-    status: "offered"
-  });
-}
+    label {
+      display: block;
+      color: #c1c1ce;
+      font-size: 13px;
+      margin-top: 8px;
+    }
 
-// Player accepts
-export async function acceptChallenge(id) {
-  return supabase.from("player_challenges")
-    .update({ status: "accepted" })
-    .eq("id", id)
-    .eq("status", "offered");
-}
+    button {
+      background: var(--pink);
+      border: 0;
+      color: white;
+      padding: 12px 17px;
+      border-radius: 6px;
+      font-weight: bold;
+      cursor: pointer;
+      margin: 4px;
+      transition: .2s;
+    }
 
-// Player declines and becomes Watcher
-export async function declineChallenge(id, playerId) {
-  const { error } = await supabase
-    .from("player_challenges")
-    .update({ status: "declined" })
-    .eq("id", id)
-    .eq("player_id", playerId)
-    .eq("status", "offered");
+    button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 0 17px #ff176b88;
+    }
 
-  if (error) throw error;
+    button.secondary {
+      background: #20202d;
+      border: 1px solid #48485a;
+    }
 
-  return supabase.from("player_roles")
-    .update({ role: "watcher" })
-    .eq("user_id", playerId);
-}
+    button.blue { background: #007e91; }
+
+    button:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    .role {
+      display: inline-block;
+      padding: 7px 13px;
+      border: 1px solid var(--pink);
+      color: var(--pink);
+      border-radius: 30px;
+      font-size: 12px;
+      letter-spacing: 2px;
+      margin-bottom: 10px;
+    }
+
+    .status { color: var(--blue); font-weight: bold; }
+
+    .challenge {
+      border: 1px solid #363646;
+      border-radius: 9px;
+      padding: 15px;
+      margin: 12px 0;
+      background: #0c0c14;
+    }
+
+    .challenge h3 { margin: 0 0 8px; }
+    .challenge p { color: #c1c1ce; line-height: 1.5; }
+    .points { color: var(--blue); font-weight: bold; }
+
+    .challenge-row, .leader-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .leader-row {
+      padding: 11px 4px;
+      border-bottom: 1px solid #30303e;
+    }
+
+    #message {
+      padding: 12px;
+      border-radius: 7px;
+      background: #191925;
+      color: var(--blue);
+      margin: 15px 0;
+      min-height: 20px;
+      overflow-wrap: anywhere;
+    }
+
+    .hidden { display: none !important; }
+
+    footer {
+      text-align: center;
+      padding: 25px;
+      color: #777;
+      font-size: 12px;
+    }
+
+    @media (max-width: 700px) {
+      .top-grid { grid-template-columns: 1fr; }
+      header { padding: 18px 4%; }
+      .logo { font-size: 25px; }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="logo">NERVE</div>
+    <div class="live">● GLOBAL GAME ONLINE</div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>ARE YOU <span>IN?</span></h1>
+      <p class="subtitle">One game. One global room. Everyone plays together.</p>
+    </section>
+
+    <div id="message">Connecting...</div>
+
+    <!-- LOGIN AND REGISTRATION -->
+    <section class="panel" id="authPanel">
+      <h2>Account access</h2>
+
+      <div id="authForms">
+        <form id="loginForm">
+          <h3>Log in</h3>
+          <label for="loginEmail">Email address</label>
+          <input id="loginEmail" type="email" autocomplete="email" required>
+
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" type="password"
+                 autocomplete="current-password" required>
+
+          <button type="submit">Log in</button>
+        </form>
+
+        <hr style="border-color:#30303e;margin:22px 0">
+
+        <form id="registerForm">
+          <h3>Create an account</h3>
+          <label for="registerEmail">Email address</label>
+          <input id="registerEmail" type="email" autocomplete="email" required>
+
+          <label for="registerPassword">Create a password (at least 8 characters)</label>
+          <input id="registerPassword" type="password"
+                 autocomplete="new-password" minlength="8" required>
+
+          <button type="submit">Create account</button>
+        </form>
+      </div>
+
+      <div id="signedInArea" class="hidden">
+        <p>Signed in as <strong id="signedInEmail"></strong></p>
+        <button id="logoutBtn" class="secondary">Log out</button>
+      </div>
+    </section>
+
+    <!-- USERNAME SETUP -->
+    <section class="panel hidden" id="usernamePanel">
+      <h2>Choose your game name</h2>
+      <p class="muted">This is the name other players will see.</p>
+      <form id="usernameForm">
+        <label for="usernameInput">Game username</label>
+        <input id="usernameInput" maxlength="20" minlength="2"
+               pattern="[A-Za-z0-9 _-]+" required
+               placeholder="Choose a username">
+        <button type="submit">Join the game</button>
+      </form>
+    </section>
+
+    <!-- GAME -->
+    <div id="gameContent" class="hidden">
+      <section class="panel">
+        <h2>Your profile</h2>
+        <div id="profileArea"></div>
+      </section>
+
+      <div class="top-grid">
+        <section class="panel">
+          <h2>Your role</h2>
+          <div id="roleArea"></div>
+          <button id="playerBtn" class="hidden">Become Player</button>
+          <button id="watcherBtn" class="secondary hidden">Become Watcher</button>
+        </section>
+
+        <section class="panel">
+          <h2>Global game status</h2>
+          <div id="gameArea"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h2>Challenge board</h2>
+        <p class="muted">
+          Watchers vote for a challenge. The current Player can send the
+          winning challenge to themselves. Challenges must remain safe,
+          respectful and voluntary.
+        </p>
+        <div id="challengeArea">Loading challenges...</div>
+        <div id="playerActions" class="hidden">
+          <button id="sendChallengeBtn">Send winning challenge to Player</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Current challenge</h2>
+        <div id="currentChallenge">
+          <p class="muted">No challenge selected yet.</p>
+        </div>
+        <div id="responseActions" class="hidden">
+          <button id="acceptBtn">Accept challenge</button>
+          <button id="declineBtn" class="secondary">
+            Decline and become Watcher
+          </button>
+        </div>
+        <div id="completeActions" class="hidden">
+          <button id="completeBtn" class="blue">Mark challenge complete</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Leaderboard</h2>
+        <div id="leaderboard">Loading players...</div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    NERVE-style fan project. Keep challenges safe and never pressure anyone to participate.
+  </footer>
+
+  <script>
+    // Supabase project connection
+    const SUPABASE_URL = "https://jvadjciozoomedlknhfz.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_6SiJRdKBjPpHuaFGjnbYHQ_sNsS-GgF";
+
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let currentUser = null;
+    let myProfile = null;
+    let challenges = [];
+    let profiles = [];
+    let votes = [];
+    let game = null;
+    let realtimeChannel = null;
+
+    const $ = id => document.getElementById(id);
+
+    function showMessage(text) {
+      $("message").textContent = text;
+    }
+
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
+    }
+
+    async function callRPC(name, args = {}) {
+      const { data, error } = await db.rpc(name, args);
+      if (error) throw error;
+      return data;
+    }
+
+    function showSignedIn(user) {
+      $("authForms").classList.add("hidden");
+      $("signedInArea").classList.remove("hidden");
+      $("signedInEmail").textContent = user.email || "";
+      $("authPanel").classList.remove("hidden");
+    }
+
+    function showSignedOut() {
+      $("authForms").classList.remove("hidden");
+      $("signedInArea").classList.add("hidden");
+      $("usernamePanel").classList.add("hidden");
+      $("gameContent").classList.add("hidden");
+      $("authPanel").classList.remove("hidden");
+    }
+
+    async function loadGame() {
+      if (!currentUser) return;
+
+      try {
+        const results = await Promise.all([
+          db.from("profiles").select("*").order("points", { ascending: false }),
+          db.from("challenges").select("*").eq("active", true).order("title"),
+          db.from("votes").select("*"),
+          db.from("game_state").select("*").eq("id", 1).single()
+        ]);
+
+        for (const result of results) {
+          if (result.error) throw result.error;
+        }
+
+        profiles = results[0].data || [];
+        challenges = results[1].data || [];
+        votes = results[2].data || [];
+        game = results[3].data;
+
+        myProfile = profiles.find(p => p.id === currentUser.id) || null;
+
+        showSignedIn(currentUser);
+
+        if (!myProfile) {
+          $("usernamePanel").classList.remove("hidden");
+          $("gameContent").classList.add("hidden");
+          showMessage("Choose your game username to join.");
+          return;
+        }
+
+        $("usernamePanel").classList.add("hidden");
+        $("gameContent").classList.remove("hidden");
+        renderGame();
+      } catch (error) {
+        console.error(error);
+        showMessage("Game loading error: " + error.message);
+      }
+    }
+
+    function subscribeToUpdates() {
+      if (realtimeChannel) {
+        db.removeChannel(realtimeChannel);
+      }
+
+      realtimeChannel = db.channel("global-nerve-game")
+        .on("postgres_changes", {
+          event: "*", schema: "public", table: "profiles"
+        }, () => loadGame())
+        .on("postgres_changes", {
+          event: "*", schema: "public", table: "votes"
+        }, () => loadGame())
+        .on("postgres_changes", {
+          event: "*", schema: "public", table: "game_state"
+        }, () => loadGame())
+        .subscribe();
+    }
+
+    function renderGame() {
+      if (!myProfile || !game) return;
+
+      const myRole = myProfile.role;
+      const isCurrentPlayer = game.current_player_id === currentUser.id;
+      const currentChallenge = challenges.find(
+        c => c.id === game.current_challenge_id
+      );
+      const player = profiles.find(p => p.id === game.current_player_id);
+
+      $("profileArea").innerHTML = `
+        <strong>${escapeHTML(myProfile.username)}</strong>
+        <p class="muted">Points:
+          <span class="points">${myProfile.points}</span>
+        </p>
+      `;
+
+      $("roleArea").innerHTML = `
+        <span class="role">${escapeHTML(myRole.toUpperCase())}</span>
+        <p class="muted">
+          ${myRole === "player"
+            ? "You are a Player in the global game."
+            : "You are watching and can vote on challenges."}
+        </p>
+      `;
+
+      $("playerBtn").classList.toggle(
+        "hidden", myRole === "player" || !!game.current_player_id
+      );
+      $("watcherBtn").classList.toggle("hidden", myRole === "watcher");
+
+      $("gameArea").innerHTML = `
+        <p>Status:
+          <span class="status">${escapeHTML(game.challenge_status.toUpperCase())}</span>
+        </p>
+        <p>Current Player:
+          <strong>${player ? escapeHTML(player.username) : "Nobody yet"}</strong>
+        </p>
+        <p>Players in game: ${profiles.length}</p>
+        <p>Watcher votes: ${votes.length}</p>
+      `;
+
+      const voteCounts = {};
+      votes.forEach(v => {
+        voteCounts[v.challenge_id] = (voteCounts[v.challenge_id] || 0) + 1;
+      });
+
+      const myVote = votes.find(v => v.user_id === currentUser.id);
+
+      $("challengeArea").innerHTML = challenges.map(c => {
+        const count = voteCounts[c.id] || 0;
+        const selected = myVote && myVote.challenge_id === c.id;
+
+        return `
+          <div class="challenge">
+            <div class="challenge-row">
+              <h3>${escapeHTML(c.title)}</h3>
+              <span class="points">${c.points} POINTS</span>
+            </div>
+            <p>${escapeHTML(c.description)}</p>
+            <div class="challenge-row">
+              <span class="muted">${count} vote(s)</span>
+              <button class="${selected ? "blue" : "secondary"}"
+                data-vote="${c.id}"
+                ${myRole !== "watcher" ? "disabled" : ""}>
+                ${selected ? "Your vote" : "Vote"}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.querySelectorAll("[data-vote]").forEach(button => {
+        button.addEventListener("click", () => vote(button.dataset.vote));
+      });
+
+      $("playerActions").classList.toggle(
+        "hidden",
+        !isCurrentPlayer || game.challenge_status !== "waiting"
+      );
+
+      if (!currentChallenge) {
+        $("currentChallenge").innerHTML =
+          `<p class="muted">No challenge has been selected yet.</p>`;
+      } else {
+        $("currentChallenge").innerHTML = `
+          <div class="challenge">
+            <h3>${escapeHTML(currentChallenge.title)}</h3>
+            <p>${escapeHTML(currentChallenge.description)}</p>
+            <p class="points">${currentChallenge.points} POINTS</p>
+            <p class="status">Status:
+              ${escapeHTML(game.challenge_status.toUpperCase())}
+            </p>
+          </div>
+        `;
+      }
+
+      $("responseActions").classList.toggle(
+        "hidden",
+        !isCurrentPlayer || game.challenge_status !== "offered"
+      );
+
+      $("completeActions").classList.toggle(
+        "hidden",
+        !isCurrentPlayer || game.challenge_status !== "accepted"
+      );
+
+      $("leaderboard").innerHTML = profiles.length
+        ? profiles.slice(0, 20).map((p, index) => `
+            <div class="leader-row">
+              <span>${index + 1}. ${escapeHTML(p.username)}</span>
+              <strong class="points">${p.points} pts</strong>
+            </div>
+          `).join("")
+        : "<p class='muted'>No players yet.</p>";
+    }
+
+    // Register with email and password
+    $("registerForm").addEventListener("submit", async event => {
+      event.preventDefault();
+
+      const email = $("registerEmail").value.trim();
+      const password = $("registerPassword").value;
+
+      if (password.length < 8) {
+        showMessage("Your password must be at least 8 characters.");
+        return;
+      }
+
+      try {
+        showMessage("Creating your account...");
+
+        const { data, error } = await db.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: window.location.origin
+          }
+        });
+
+        if (error) throw error;
+
+        if (data.session) {
+          currentUser = data.user;
+          showSignedIn(currentUser);
+          await loadGame();
+          subscribeToUpdates();
+          showMessage("Account created. Welcome to NERVE!");
+        } else {
+          showMessage(
+            "Account created! Check your email and click the confirmation link, then return here and log in."
+          );
+        }
+      } catch (error) {
+        showMessage("Registration error: " + error.message);
+      }
+    });
+
+    // Log in
+    $("loginForm").addEventListener("submit", async event => {
+      event.preventDefault();
+
+      const email = $("loginEmail").value.trim();
+      const password = $("loginPassword").value;
+
+      try {
+        showMessage("Logging in...");
+
+        const { data, error } = await db.auth.signInWithPassword({
+          email,
+          password
+        });
+
+        if (error) throw error;
+
+        currentUser = data.user;
+        await loadGame();
+        subscribeToUpdates();
+        showMessage("You're logged in!");
+      } catch (error) {
+        showMessage("Login error: " + error.message);
+      }
+    });
+
+    // Log out
+    $("logoutBtn").addEventListener("click", async () => {
+      try {
+        const { error } = await db.auth.signOut();
+        if (error) throw error;
+
+        currentUser = null;
+        myProfile = null;
+        showSignedOut();
+        showMessage("You have logged out.");
+      } catch (error) {
+        showMessage("Logout error: " + error.message);
+      }
+    });
+
+    // Create the player's game profile
+    $("usernameForm").addEventListener("submit", async event => {
+      event.preventDefault();
+
+      const username = $("usernameInput").value.trim();
+
+      if (!/^[A-Za-z0-9 _-]{2,20}$/.test(username)) {
+        showMessage("Use 2–20 letters, numbers, spaces, _ or -.");
+        return;
+      }
+
+      try {
+        await callRPC("join_game", { p_username: username });
+        await loadGame();
+        showMessage("Welcome to the global game!");
+      } catch (error) {
+        showMessage("Profile error: " + error.message);
+      }
+    });
+
+    async function vote(challengeId) {
+      try {
+        await callRPC("cast_vote", { p_challenge_id: challengeId });
+        await loadGame();
+        showMessage("Your vote has been counted.");
+      } catch (error) {
+        showMessage("Vote error: " + error.message);
+      }
+    }
+
+    $("playerBtn").addEventListener("click", async () => {
+      try {
+        await callRPC("choose_role", { p_role: "player" });
+        await loadGame();
+        showMessage("You are now the Player.");
+      } catch (error) {
+        showMessage(error.message);
+      }
+    });
+
+    $("watcherBtn").addEventListener("click", async () => {
+      try {
+        await callRPC("choose_role", { p_role: "watcher" });
+        await loadGame();
+        showMessage("You are now a Watcher.");
+      } catch (error) {
+        showMessage(error.message);
+      }
+    });
+
+    $("sendChallengeBtn").addEventListener("click", async () => {
+      try {
+        await callRPC("send_top_challenge");
+        await loadGame();
+        showMessage("The winning challenge has been sent to the Player.");
+      } catch (error) {
+        showMessage(error.message);
+      }
+    });
+
+    $("acceptBtn").addEventListener("click", async () => {
+      try {
+        await callRPC("respond_to_challenge", { p_accept: true });
+        await loadGame();
+        showMessage("Challenge accepted. Participation must remain voluntary.");
+      } catch (error) {
+        showMessage(error.message);
+      }
+    });
+
+    $("declineBtn").addEventListener("click", async () => {
+      try {
+        await callRPC("respond_to_challenge", { p_accept: false });
+        await loadGame();
+        showMessage("You have moved to Watcher.");
+      } catch (error) {
+        showMessage(error.message);
+      }
+    });
+
+    $("completeBtn").addEventListener("click", async () => {
+      try {
+        await callRPC("complete_challenge");
+        await loadGame();
+        showMessage("Challenge marked complete. Points awarded!");
+      } catch (error) {
+        showMessage(error.message);
+      }
+    });
+
+    // Restore an existing login when the page opens
+    async function start() {
+      try {
+        const { data, error } = await db.auth.getSession();
+        if (error) throw error;
+
+        currentUser = data.session?.user || null;
+
+        if (currentUser) {
+          await loadGame();
+          subscribeToUpdates();
+          showMessage("You're connected to the global game.");
+        } else {
+          showSignedOut();
+          showMessage("Log in or create an account to join the game.");
+        }
+
+        db.auth.onAuthStateChange((_event, session) => {
+          currentUser = session?.user || null;
+          if (!currentUser) {
+            showSignedOut();
+          }
+        });
+      } catch (error) {
+        console.error(error);
+        showMessage("Connection problem: " + error.message);
+      }
+    }
+
+    start();
+  </script>
+</body>
+</html>
