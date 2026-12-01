@@ -1,529 +1,103 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NERVE</title>
+import { createClient } from "@supabase/supabase-js";
 
-<script type="module">
-import { createClient } from
-"https://esm.sh/@supabase/supabase-js@2";
+const supabase = createClient(
+  "YOUR_SUPABASE_URL",
+  "YOUR_SUPABASE_ANON_KEY"
+);
 
-const SUPABASE_URL = "https://jvadjciozoomedlknhfz.supabase.co";
-const SUPABASE_KEY = "sb_publishable_6SiJRdKBjPpHuaFGjnbYHQ_sNsS-GgF";
+// Watchers submit challenges
+export async function submitChallenge(user, title, description, points) {
+  const { data: role } = await supabase
+    .from("player_roles")
+    .select("role")
+    .eq("user_id", user.id)
+    .single();
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
-
-const uid = crypto.randomUUID();
-let username = "Player-" + Math.floor(1000 + Math.random() * 9000);
-let role = "watcher";
-let credits = 10000;
-let points = 0;
-let currentMission = null;
-let players = {};
-let scores = {};
-let channel;
-
-const missions = [
-  { name: "Tell someone a joke", description: "Share a funny joke with someone who is happy to listen.", reward: 100 },
-  { name: "Show your creativity", description: "Draw or create something original.", reward: 150 },
-  { name: "Karaoke challenge", description: "Sing a song in a suitable setting.", reward: 150 },
-  { name: "Dance challenge", description: "Perform a short dance somewhere appropriate.", reward: 150 },
-  { name: "Give a compliment", description: "Give someone a genuine, respectful compliment.", reward: 100 },
-  { name: "Create a photo", description: "Take a creative photo of an object or place.", reward: 100 }
-  { name: "Climb a roof", description: "Climb a roof.", reward: 100 }
-  { name: "Ask someone out", description: "Ask the opposite gender out.", reward: 100 }
-  { name: "Go jetty jumping", description: "Jump off of a jetty.", reward: 100 }
-];
-
-window.addEventListener("DOMContentLoaded", async () => {
-  document.getElementById("username").value = username;
-
-  channel = supabase.channel("nerve-global-room", {
-    config: {
-      presence: { key: uid },
-      broadcast: { self: false }
-    }
-  });
-
-  channel
-    .on("presence", { event: "sync" }, () => {
-      const state = channel.presenceState();
-      players = {};
-
-      for (const [key, entries] of Object.entries(state)) {
-        if (entries.length) players[key] = entries[0];
-      }
-
-      renderPlayers();
-    })
-    .on("broadcast", { event: "mission" }, ({ payload }) => {
-      currentMission = payload;
-      showMission();
-    })
-    .on("broadcast", { event: "mission-result" }, ({ payload }) => {
-      document.getElementById("missionStatus").textContent =
-        payload.message;
-    })
-    .on("broadcast", { event: "score" }, ({ payload }) => {
-      scores[payload.name] = payload.points;
-      renderLeaderboard();
-    })
-    .subscribe(async status => {
-      if (status === "SUBSCRIBED") {
-        await updatePresence();
-        document.getElementById("connection").textContent = "CONNECTED";
-      }
-    });
-});
-
-async function updatePresence() {
-  if (!channel) return;
-
-  await channel.track({
-    name: username,
-    role: role,
-    online_at: new Date().toISOString()
-  });
-}
-
-window.changeName = async function() {
-  const name = document.getElementById("username").value.trim();
-
-  if (!name) return alert("Enter a username first.");
-
-  username = name.slice(0, 20);
-  await updatePresence();
-  renderPlayers();
-};
-
-window.setRole = async function(newRole) {
-  role = newRole;
-  await updatePresence();
-
-  document.getElementById("roleDisplay").textContent =
-    role.toUpperCase();
-
-  document.getElementById("watcherPanel").hidden =
-    role !== "watcher";
-
-  document.getElementById("playerPanel").hidden =
-    role !== "player";
-};
-
-window.sendMission = async function() {
-  if (role !== "watcher") return;
-
-  const index = Number(document.getElementById("missionSelect").value);
-  const mission = missions[index];
-
-  if (!mission) return;
-
-  if (credits < 500) {
-    alert("You don't have enough virtual credits.");
-    return;
+  if (role?.role !== "watcher") {
+    throw new Error("Only Watchers can submit challenges.");
   }
 
-  credits -= 500;
-  document.getElementById("credits").textContent =
-    credits.toLocaleString();
-
-  const payload = {
-    name: mission.name,
-    description: mission.description,
-    reward: mission.reward,
-    sender: username
-  };
-
-  currentMission = payload;
-
-  await channel.send({
-    type: "broadcast",
-    event: "mission",
-    payload
-  });
-
-  showMission();
-};
-
-function showMission() {
-  if (!currentMission) return;
-
-  document.getElementById("missionName").textContent =
-    currentMission.name;
-
-  document.getElementById("missionDescription").textContent =
-    currentMission.description;
-
-  document.getElementById("missionReward").textContent =
-    currentMission.reward + " POINTS";
-
-  document.getElementById("missionBox").hidden = false;
-}
-
-window.acceptMission = async function() {
-  if (role !== "player" || !currentMission) return;
-
-  document.getElementById("missionStatus").textContent =
-    "Mission accepted by " + username;
-
-  await channel.send({
-    type: "broadcast",
-    event: "mission-result",
-    payload: { message: username + " accepted the mission." }
-  });
-};
-
-window.declineMission = async function() {
-  if (!currentMission) return;
-
-  document.getElementById("missionStatus").textContent =
-    "Mission declined. You can always choose not to participate.";
-
-  await channel.send({
-    type: "broadcast",
-    event: "mission-result",
-    payload: { message: username + " declined the mission." }
-  });
-};
-
-window.completeMission = async function() {
-  if (role !== "player" || !currentMission) return;
-
-  points += currentMission.reward;
-  scores[username] = points;
-
-  await channel.send({
-    type: "broadcast",
-    event: "score",
-    payload: { name: username, points }
-  });
-
-  document.getElementById("missionStatus").textContent =
-    "Mission completed! +" + currentMission.reward + " points.";
-
-  currentMission = null;
-  document.getElementById("missionBox").hidden = true;
-  renderLeaderboard();
-};
-
-function renderPlayers() {
-  const list = document.getElementById("playerList");
-  list.innerHTML = "";
-
-  for (const person of Object.values(players)) {
-    const item = document.createElement("div");
-    item.className = "player-item";
-
-    const name = document.createElement("span");
-    name.textContent = person.name || "Unknown";
-
-    const badge = document.createElement("span");
-    badge.textContent = person.role || "online";
-    badge.className = "role-tag";
-
-    item.append(name, badge);
-    list.appendChild(item);
+  if (!title.trim() || !description.trim()) {
+    throw new Error("Challenge details are required.");
   }
 
-  document.getElementById("onlineCount").textContent =
-    Object.keys(players).length;
-}
-
-function renderLeaderboard() {
-  const list = document.getElementById("leaderboard");
-  list.innerHTML = "";
-
-  const sorted = Object.entries(scores)
-    .sort((a, b) => b[1] - a[1]);
-
-  for (let i = 0; i < sorted.length; i++) {
-    const item = document.createElement("div");
-    item.className = "leader-item";
-    item.textContent =
-      (i + 1) + ". " + sorted[i][0] + " — " +
-      sorted[i][1] + " points";
-    list.appendChild(item);
+  if (!Number.isInteger(points) || points < 0 || points > 1000) {
+    throw new Error("Invalid points.");
   }
-}
-</script>
 
-<style>
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  background: #080808;
-  color: white;
-  font-family: Arial, Helvetica, sans-serif;
+  return supabase.from("challenges").insert({
+    title,
+    description,
+    points,
+    submitted_by: user.id
+  });
 }
 
-header {
-  background: #050505;
-  border-bottom: 2px solid #b00000;
-  padding: 22px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+// Watchers vote
+export async function voteChallenge(user, challengeId) {
+  const { data: role } = await supabase
+    .from("player_roles")
+    .select("role")
+    .eq("user_id", user.id)
+    .single();
+
+  if (role?.role !== "watcher") {
+    throw new Error("Only Watchers can vote.");
+  }
+
+  return supabase.from("challenge_votes").insert({
+    challenge_id: challengeId,
+    voter_id: user.id
+  });
 }
 
-.logo {
-  color: #e00000;
-  font-size: 34px;
-  font-weight: 900;
-  letter-spacing: 7px;
-  text-shadow: 0 0 15px #a00000;
+// Watchers select the winning challenge
+export async function selectChallenge(challengeId) {
+  const { data: challenge } = await supabase
+    .from("challenges")
+    .select("*")
+    .eq("id", challengeId)
+    .single();
+
+  if (!challenge || challenge.status !== "pending") {
+    throw new Error("Challenge unavailable.");
+  }
+
+  return supabase.from("challenges")
+    .update({ status: "selected" })
+    .eq("id", challengeId);
 }
 
-.status {
-  color: #ff3030;
-  font-size: 12px;
-  letter-spacing: 2px;
+// Send challenge to Player
+export async function sendToPlayer(playerId, challengeId) {
+  return supabase.from("player_challenges").insert({
+    player_id: playerId,
+    challenge_id: challengeId,
+    status: "offered"
+  });
 }
 
-nav {
-  display: flex;
-  justify-content: center;
-  gap: 30px;
-  padding: 18px;
-  background: #111;
-  border-bottom: 1px solid #333;
+// Player accepts
+export async function acceptChallenge(id) {
+  return supabase.from("player_challenges")
+    .update({ status: "accepted" })
+    .eq("id", id)
+    .eq("status", "offered");
 }
 
-nav a {
-  color: #ccc;
-  text-decoration: none;
-  font-size: 13px;
-  letter-spacing: 2px;
+// Player declines and becomes Watcher
+export async function declineChallenge(id, playerId) {
+  const { error } = await supabase
+    .from("player_challenges")
+    .update({ status: "declined" })
+    .eq("id", id)
+    .eq("player_id", playerId)
+    .eq("status", "offered");
+
+  if (error) throw error;
+
+  return supabase.from("player_roles")
+    .update({ role: "watcher" })
+    .eq("user_id", playerId);
 }
-
-nav a:hover {
-  color: red;
-}
-
-.hero {
-  text-align: center;
-  padding: 65px 15px;
-  background:
-    radial-gradient(ellipse at center, #380000 0%, #120000 35%, #080808 75%);
-}
-
-.hero h1 {
-  font-size: clamp(40px, 8vw, 80px);
-  margin: 0;
-  color: white;
-  letter-spacing: 10px;
-  text-shadow: 0 0 25px red;
-}
-
-.hero p {
-  color: #bbb;
-  letter-spacing: 4px;
-}
-
-.container {
-  width: min(1100px, 92%);
-  margin: 30px auto;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 20px;
-}
-
-.panel {
-  background: #141414;
-  border: 1px solid #383838;
-  border-top: 3px solid #a00000;
-  padding: 22px;
-  margin-bottom: 20px;
-}
-
-h2 {
-  color: #e00000;
-  letter-spacing: 3px;
-  font-size: 19px;
-}
-
-button, select, input {
-  width: 100%;
-  padding: 13px;
-  margin: 7px 0;
-  background: #090909;
-  border: 1px solid #8c0000;
-  color: white;
-  font-size: 14px;
-}
-
-button {
-  background: #a00000;
-  border: none;
-  font-weight: bold;
-  letter-spacing: 2px;
-  cursor: pointer;
-}
-
-button:hover {
-  background: #e00000;
-  box-shadow: 0 0 15px #a00000;
-}
-
-.secondary {
-  background: #292929;
-}
-
-.small {
-  color: #999;
-  font-size: 13px;
-}
-
-.player-item, .leader-item {
-  display: flex;
-  justify-content: space-between;
-  padding: 12px;
-  margin: 7px 0;
-  background: #202020;
-  border-left: 2px solid #b00000;
-}
-
-.role-tag {
-  color: #ff4444;
-  font-size: 12px;
-  text-transform: uppercase;
-}
-
-.credit-number {
-  color: #ff3030;
-  font-size: 28px;
-  font-weight: bold;
-}
-
-#missionBox {
-  border: 1px solid #e00000;
-  padding: 20px;
-  margin-top: 15px;
-  background: #200000;
-}
-
-footer {
-  border-top: 1px solid #333;
-  padding: 25px;
-  color: #777;
-  text-align: center;
-  font-size: 12px;
-}
-
-[hidden] {
-  display: none !important;
-}
-</style>
-</head>
-
-<body>
-
-<header>
-  <div class="logo">NERVE</div>
-  <div class="status">● <span id="connection">CONNECTING...</span></div>
-</header>
-
-<nav>
-  <a href="#home">HOME</a>
-  <a href="#play">PLAY</a>
-  <a href="#watch">WATCH</a>
-  <a href="#leaderboard-section">LEADERBOARD</a>
-</nav>
-
-<section class="hero" id="home">
-  <h1>ARE YOU READY?</h1>
-  <p>THE GAME IS ALWAYS WATCHING.</p>
-</section>
-
-<main class="container">
-
-  <section class="panel">
-    <h2>YOUR PROFILE</h2>
-    <input id="username" maxlength="20" placeholder="Enter username">
-    <button onclick="changeName()">UPDATE USERNAME</button>
-    <p>Your current role: <strong id="roleDisplay">WATCHER</strong></p>
-    <div class="grid">
-      <button onclick="setRole('player')">JOIN AS PLAYER</button>
-      <button onclick="setRole('watcher')">JOIN AS WATCHER</button>
-    </div>
-  </section>
-
-  <div class="grid">
-
-    <section class="panel" id="watcherPanel">
-      <h2>WATCHER CONTROL</h2>
-      <p class="small">Your virtual credits</p>
-      <div class="credit-number" id="credits">10,000</div>
-
-      <p class="small">Choose a mission to send to the shared room.</p>
-
-      <select id="missionSelect">
-        <option value="0">Tell someone a joke</option>
-        <option value="1">Show your creativity</option>
-        <option value="2">Karaoke challenge</option>
-        <option value="3">Dance challenge</option>
-        <option value="4">Give a compliment</option>
-        <option value="5">Create a photo</option>
-         <option value="6">Climb a roof</option>
-         <option value="7">Ask someone out</option>
-         <option value="8">Go jetty jumping</option>
-      </select>
-
-      <button onclick="sendMission()">SEND MISSION — 200 CREDITS</button>
-    </section>
-
-    <section class="panel" id="playerPanel" hidden>
-      <h2>PLAYER CONTROL</h2>
-      <p class="small">Your missions appear in the shared room.</p>
-    </section>
-
-    <section class="panel">
-      <h2>LIVE PLAYERS</h2>
-      <p class="small">Online: <strong id="onlineCount">0</strong></p>
-      <div id="playerList"></div>
-    </section>
-
-  </div>
-
-  <section class="panel" id="play">
-    <h2>ACTIVE MISSION</h2>
-    <div id="missionBox" hidden>
-      <h3 id="missionName"></h3>
-      <p id="missionDescription"></p>
-      <p class="credit-number" id="missionReward"></p>
-
-      <button onclick="acceptMission()">ACCEPT MISSION</button>
-      <button class="secondary" onclick="declineMission()">DECLINE MISSION</button>
-      <button onclick="completeMission()">MARK AS COMPLETED</button>
-    </div>
-
-    <p id="missionStatus" class="small">Waiting for a mission...</p>
-  </section>
-
-  <section class="panel" id="watch">
-    <h2>WATCH THE GAME</h2>
-    <p class="small">
-  </section>
-
-  <section class="panel" id="leaderboard-section">
-    <h2>GLOBAL LEADERBOARD</h2>
-    <div id="leaderboard">
-      <p class="small">No scores yet.</p>
-    </div>
-  </section>
-
-</main>
-
-<footer>
-  NO SNITCHING
-</footer>
-
-</body>
-</html>
